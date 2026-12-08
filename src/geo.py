@@ -36,6 +36,18 @@ async def geocode(address):
     return float(found[0]["lat"]), float(found[0]["lon"])
 
 
+def variants(name, address):
+    result = [address]
+    short = re.sub(r"(?i)\bмкр\.?\s*[^,]*,\s*(?=ул|пр)", "", address)
+    if short != address:
+        result.append(short)
+    number = re.search(r"№\s*(\d+)", name)
+    kind = re.search(r"(?i)школа|гимназия|лицей", name)
+    if number and kind:
+        result.append(f"{kind.group().lower()} №{number.group(1)}")
+    return result
+
+
 def load_points():
     if not config.POINTS_CACHE.exists():
         return []
@@ -52,15 +64,23 @@ async def build_points():
     for row in rows:
         if row["number"] in cache:
             continue
+        coords = None
         try:
-            coords = await geocode(row["address"])
+            for query in variants(row["name"], row["address"]):
+                found = await geocode(query)
+                if found and in_city(*found):
+                    coords = found
+                    break
         except httpx.HTTPError:
             continue
         point = None
-        if coords and in_city(*coords):
+        if coords:
             point = {"name": row["name"], "address": row["address"], "lat": coords[0], "lon": coords[1]}
         cache[row["number"]] = point
         config.POINTS_CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"{len(cache)}/{len(rows)}", row["address"], "ok" if point else "не найден")
+    public = [[p["lat"], p["lon"], p["name"], p["address"]] for p in load_points()]
+    config.PUBLIC_POINTS.write_text(json.dumps(public, ensure_ascii=False), encoding="utf-8")
 
 
 def nearest_points(lat, lon, count=3):

@@ -13,9 +13,10 @@ DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "bot.db"
 POINTS_CSV = DATA_DIR / "points.csv"
 POINTS_CACHE = DATA_DIR / "points_geo.json"
+PUBLIC_POINTS = ROOT / "docs" / "points.json"
 
 CITY_CENTER = (43.25, 76.92)
-CITY_BOUNDS = (43.15, 76.75, 43.40, 77.10)
+CITY_BOUNDS = (43.05, 76.55, 43.55, 77.30)
 
 USER_AGENT = "almaty-quake-bot/0.1"
 POLL_SECONDS = 60

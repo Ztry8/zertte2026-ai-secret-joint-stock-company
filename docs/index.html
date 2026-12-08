@@ -72,18 +72,23 @@ function dot(position, fill, radius, text) {
 }
 
 if (data) {
-  for (let row = 0; row < 25; row++) {
-    for (let column = 0; column < 25; column++) {
-      const bottom = 43.15 + row * 0.01;
-      const left = 76.75 + column * 0.014;
+  for (let row = 0; row < 50; row++) {
+    for (let column = 0; column < 54; column++) {
+      const bottom = 43.05 + row * 0.01;
+      const left = 76.55 + column * 0.014;
       const value = intensity(data.q, bottom + 0.005, left + 0.007);
       L.rectangle([[bottom, left], [bottom + 0.01, left + 0.014]], {
         stroke: false, fillColor: color(value), fillOpacity: 0.35, interactive: false
       }).addTo(map);
     }
   }
-  data.p.forEach(([lat, lon, name, address]) => dot([lat, lon], "#1a9641", 8, name + ", " + address));
-  dot(data.u, "#2b6cb0", 10, "Ваш адрес");
+  fetch("points.json", { cache: "no-cache" })
+    .then(response => response.ok ? response.json() : Promise.reject())
+    .catch(() => data.p)
+    .then(points => {
+      points.forEach(([lat, lon, name, address]) => dot([lat, lon], "#1a9641", 6, name + ", " + address));
+      dot(data.u, "#2b6cb0", 10, "Ваш адрес");
+    });
   document.getElementById("title").textContent =
     (data.drill ? "УЧЕБНАЯ ТРЕВОГА · " : "") + "M" + data.q[0] + " · расчётная оценка";
 } else {
