@@ -1,0 +1,21 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+MAP_URL = os.getenv("MAP_URL", "")
+
+DATA_DIR = ROOT / "data"
+DB_PATH = DATA_DIR / "bot.db"
+POINTS_CSV = DATA_DIR / "points.csv"
+POINTS_CACHE = DATA_DIR / "points_geo.json"
+
+CITY_CENTER = (43.25, 76.92)
+CITY_BOUNDS = (43.15, 76.75, 43.40, 77.10)
+
+USER_AGENT = "almaty-quake-bot/0.1"
+POLL_SECONDS = 60
