@@ -1,16 +1,28 @@
 import json
 import re
 
-import osmium
-
 import config
-from config import PBF_PATH
 
 TALL = re.compile(r"[5-9]|[1-9][0-9]")
-SOUTH, WEST, NORTH, EAST = config.CITY_BOUNDS
-
 ROWS = 10
 COLUMNS = 10
+
+def bounds(row, column):
+    south, west, north, east = config.CITY_BOUNDS
+    height = (north - south) / ROWS
+    width = (east - west) / COLUMNS
+    return (
+        south + row * height,
+        west + column * width,
+        south + (row + 1) * height,
+        west + (column + 1) * width,
+    )
+
+
+def center(row, column):
+    south, west, north, east = bounds(row, column)
+    return (south + north) / 2, (west + east) / 2
+
 
 def locate(lat, lon):
     south, west, north, east = config.CITY_BOUNDS
@@ -21,36 +33,42 @@ def locate(lat, lon):
 # pip install osmium
 # curl -L -o kazakhstan.osm.pbf https://download.geofabrik.de/asia/kazakhstan-latest.osm.pbf
 
-class Counter(osmium.SimpleHandler):
-    def __init__(self):
-        super().__init__()
-        self.zones = {
-            f"{r},{c}": {"buildings": 0, "tall": 0}
-            for r in range(ROWS)
-            for c in range(COLUMNS)
-        }
+def load():
+    if not config.ZONES_PATH.exists():
+        return {}
+    return json.loads(config.ZONES_PATH.read_text(encoding="utf-8"))
 
-    def way(self, w):
-        if "building" not in w.tags:
-            return
-        try:
-            location = w.nodes[0].location
-            lat, lon = location.lat, location.lon
-        except osmium.InvalidLocationError:
-            return
-        if not (SOUTH <= lat <= NORTH and WEST <= lon <= EAST):
-            return
-        row, column = locate(lat, lon)
-        zone = self.zones[f"{row},{column}"]
-        zone["buildings"] += 1
-        if TALL.fullmatch(w.tags.get("building:levels", "")):
-            zone["tall"] += 1
+
+def build(path):
+    import osmium
+
+    south, west, north, east = config.CITY_BOUNDS
+    zones = {f"{r},{c}": {"buildings": 0, "tall": 0} for r in range(ROWS) for c in range(COLUMNS)}
+
+    class Counter(osmium.SimpleHandler):
+        def way(self, way):
+            if "building" not in way.tags:
+                return
+            try:
+                location = way.nodes[0].location
+                lat, lon = location.lat, location.lon
+            except osmium.InvalidLocationError:
+                return
+            if not (south <= lat <= north and west <= lon <= east):
+                return
+            row, column = locate(lat, lon)
+            zone = zones[f"{row},{column}"]
+            zone["buildings"] += 1
+            if TALL.fullmatch(way.tags.get("building:levels", "")):
+                zone["tall"] += 1
+
+    Counter().apply_file(str(path), locations=True)
+    return zones
 
 
 if __name__ == "__main__":
-    counter = Counter()
-    counter.apply_file(str(PBF_PATH), locations=True)
-    config.ZONES_PATH.write_text(json.dumps(counter.zones), encoding="utf-8")
-    total = sum(z["buildings"] for z in counter.zones.values())
-    tall = sum(z["tall"] for z in counter.zones.values())
+    result = build(config.PBF_PATH)
+    config.ZONES_PATH.write_text(json.dumps(result), encoding="utf-8")
+    total = sum(zone["buildings"] for zone in result.values())
+    tall = sum(zone["tall"] for zone in result.values())
     print(f"Готово: {total} зданий, из них {tall} с 5+ этажами")

@@ -1,6 +1,7 @@
 .env
 data/bot.db
 data/maps/
+*kazakhstan.osm.pbf
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
