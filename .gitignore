@@ -1,3 +1,7 @@
+.env
+data/bot.db
+data/maps/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
