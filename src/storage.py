@@ -1,7 +1,11 @@
+import json
 import sqlite3
+import time
 from contextlib import closing
+from dataclasses import asdict
 
 import config
+from risk import Quake
 
 
 def _run(query, params=()):
@@ -11,7 +15,7 @@ def _run(query, params=()):
 
 def init():
     _run("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, lat REAL, lon REAL)")
-    _run("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)")
+    _run("CREATE TABLE IF NOT EXISTS shocks (id TEXT PRIMARY KEY, time REAL, data TEXT)")
 
 
 def save_user(user_id, lat, lon):
@@ -28,8 +32,14 @@ def all_users():
 
 
 def is_seen(quake_id):
-    return bool(_run("SELECT 1 FROM seen WHERE id = ?", (quake_id,)))
+    return bool(_run("SELECT 1 FROM shocks WHERE id = ?", (quake_id,)))
 
 
-def mark_seen(quake_id):
-    _run("INSERT OR IGNORE INTO seen VALUES (?)", (quake_id,))
+def save_shock(quake_id, quake):
+    _run("INSERT OR IGNORE INTO shocks VALUES (?, ?, ?)", (quake_id, quake.time, json.dumps(asdict(quake))))
+
+
+def recent_shocks():
+    since = time.time() - config.SERIES_HOURS * 3600
+    rows = _run("SELECT data FROM shocks WHERE time >= ? ORDER BY time", (since,))
+    return [Quake(**json.loads(data)) for data, in rows]

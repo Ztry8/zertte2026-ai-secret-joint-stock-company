@@ -10,6 +10,7 @@ class Quake:
     depth: float
     place: str
     drill: bool = False
+    time: float = 0
 
 
 LEVELS = {

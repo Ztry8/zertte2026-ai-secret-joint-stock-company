@@ -8,6 +8,7 @@ load_dotenv(ROOT / ".env")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 MAP_URL = os.getenv("MAP_URL", "")
+ADMIN_IDS = {int(i) for i in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if i}
 
 DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "bot.db"
@@ -20,3 +21,4 @@ CITY_BOUNDS = (43.05, 76.55, 43.55, 77.30)
 
 USER_AGENT = "almaty-quake-bot/0.1"
 POLL_SECONDS = 60
+SERIES_HOURS = 24

@@ -25,6 +25,7 @@ i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 1
 <i style="background:#ffd92f"></i>ниже
 <i style="background:#1a9641"></i>пункт сбора
 <i style="background:#2b6cb0"></i>вы
+<i style="background:#111"></i>эпицентр
 </footer>
 <script>
 const app = window.Telegram && window.Telegram.WebApp;
@@ -76,12 +77,13 @@ if (data) {
     for (let column = 0; column < 54; column++) {
       const bottom = 43.05 + row * 0.01;
       const left = 76.55 + column * 0.014;
-      const value = intensity(data.q, bottom + 0.005, left + 0.007);
+      const value = Math.max(...data.q.map(q => intensity(q, bottom + 0.005, left + 0.007)));
       L.rectangle([[bottom, left], [bottom + 0.01, left + 0.014]], {
         stroke: false, fillColor: color(value), fillOpacity: 0.35, interactive: false
       }).addTo(map);
     }
   }
+  data.q.forEach(([magnitude, lat, lon]) => dot([lat, lon], "#111", 7, "Эпицентр M" + magnitude));
   fetch("points.json", { cache: "no-cache" })
     .then(response => response.ok ? response.json() : Promise.reject())
     .catch(() => data.p)
@@ -90,7 +92,7 @@ if (data) {
       dot(data.u, "#2b6cb0", 10, "Ваш адрес");
     });
   document.getElementById("title").textContent =
-    (data.drill ? "УЧЕБНАЯ ТРЕВОГА · " : "") + "M" + data.q[0] + " · расчётная оценка";
+    (data.drill ? "УЧЕБНАЯ ТРЕВОГА · " : "") + "M" + data.m + (data.n > 1 ? " · толчков: " + data.n : "") + " · расчётная оценка";
 } else {
   document.getElementById("title").textContent = "Откройте карту через кнопку в боте";
 }

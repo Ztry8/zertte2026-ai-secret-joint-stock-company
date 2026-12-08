@@ -24,7 +24,7 @@ async def fetch_recent():
     for feature in features:
         lon, lat, depth = feature["geometry"]["coordinates"]
         info = feature["properties"]
-        quake = Quake(info["mag"], lat, lon, depth or 10, info["place"] or "")
+        quake = Quake(info["mag"], lat, lon, depth or 10, info["place"] or "", time=info["time"] / 1000)
         if intensity(quake, *config.CITY_CENTER) >= 4:
             result.append((feature["id"], quake))
-    return result
+    return sorted(result, key=lambda item: item[1].time)
