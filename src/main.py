@@ -27,23 +27,36 @@ from risk import LEVELS, Quake, intensity, level
 dp = Dispatcher()
 
 location_keyboard = ReplyKeyboardMarkup(
-    keyboard=[[KeyboardButton(text="📍 Отправить геолокацию", request_location=True)]],
+    keyboard=[[KeyboardButton(text="📍 Отправить мой адрес", request_location=True)]],
     resize_keyboard=True,
 )
 
 
 @dp.message(CommandStart())
 async def start(message: Message):
-    await message.answer("Отправьте геолокацию вашего дома кнопкой ниже.", reply_markup=location_keyboard)
+    await message.answer(
+        "👋 Привет! Это бот о землетрясениях в Алматы.\n\n"
+        "Если произойдёт землетрясение, я пришлю оценку риска по вашему адресу, "
+        "карту города и ближайшие пункты сбора.\n\n"
+        "Нас создала команда «Тайное акционерное общество» для Zertte 2026.\n\n"
+        "📍 Отправьте, пожалуйста, ваш адрес кнопкой ниже. Лучше сделать это, находясь дома.",
+        reply_markup=location_keyboard,
+    )
 
 
 async def remember(message, lat, lon):
     if not in_city(lat, lon):
-        await message.answer("Эта точка вне зоны карты Алматы.")
+        await message.answer("Эта точка за пределами карты Алматы. Отправьте адрес в городе или пригороде.")
         return
     address = await reverse(lat, lon)
     storage.save_user(message.from_user.id, lat, lon, address)
-    await message.answer(f"Сохранено: {address}", reply_markup=ReplyKeyboardRemove())
+    await message.answer(
+        f"✅ Адрес сохранён: {address}\n\n"
+        "В случае землетрясения вы получите сообщение о ситуации в городе: "
+        "уровень опасности по вашему адресу и интерактивную карту.\n\n"
+        "Чтобы изменить адрес, нажмите /start.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
 
 
 def map_link(lat, lon, quakes, grid, by_ai):
@@ -124,7 +137,7 @@ async def got_location(message: Message):
 
 @dp.message(F.text & ~F.text.startswith("/"))
 async def got_text(message: Message):
-    await message.answer("Отправьте геолокацию кнопкой ниже.", reply_markup=location_keyboard)
+    await message.answer("Отправьте, пожалуйста, ваш адрес кнопкой ниже 👇", reply_markup=location_keyboard)
 
 
 async def watch(bot):
