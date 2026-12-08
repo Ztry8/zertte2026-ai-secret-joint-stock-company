@@ -36,6 +36,27 @@ async def geocode(address):
     return float(found[0]["lat"]), float(found[0]["lon"])
 
 
+async def reverse(lat, lon):
+    fallback = f"{lat:.5f}, {lon:.5f}"
+    async with _lock:
+        try:
+            async with httpx.AsyncClient(timeout=10, headers={"User-Agent": config.USER_AGENT}) as client:
+                response = await client.get(
+                    "https://nominatim.openstreetmap.org/reverse",
+                    params={"lat": lat, "lon": lon, "format": "json", "zoom": 18, "accept-language": "ru"},
+                )
+                response.raise_for_status()
+                found = response.json().get("address", {})
+        except (httpx.HTTPError, ValueError):
+            return fallback
+        finally:
+            await asyncio.sleep(1.1)
+    street = found.get("road") or found.get("neighbourhood") or found.get("suburb")
+    if not street:
+        return fallback
+    return ", ".join(part for part in (street, found.get("house_number")) if part)
+
+
 def variants(name, address):
     result = [address]
     short = re.sub(r"(?i)\bмкр\.?\s*[^,]*,\s*(?=ул|пр)", "", address)

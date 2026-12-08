@@ -2,8 +2,8 @@ import asyncio
 import base64
 import json
 import logging
+import random
 
-import httpx
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
@@ -18,7 +18,7 @@ from aiogram.types import (
 
 import config
 import storage
-from geo import build_points, geocode, in_city, nearest_points
+from geo import build_points, in_city, nearest_points, reverse
 from quakes import fetch_recent
 from risk import LEVELS, Quake, intensity, level
 
@@ -32,22 +32,16 @@ location_keyboard = ReplyKeyboardMarkup(
 
 @dp.message(CommandStart())
 async def start(message: Message):
-    await message.answer(
-        "Напишите свой адрес в Алматы (например: Абая 48) или отправьте геолокацию.\n"
-        "При землетрясении я пришлю расчётный статус вашего адреса и карту города.",
-        reply_markup=location_keyboard,
-    )
+    await message.answer("Отправьте геолокацию вашего дома кнопкой ниже.", reply_markup=location_keyboard)
 
 
 async def remember(message, lat, lon):
     if not in_city(lat, lon):
-        await message.answer("Этот адрес вне Алматы. Напишите другой.")
+        await message.answer("Эта точка вне зоны карты Алматы.")
         return
-    storage.save_user(message.from_user.id, lat, lon)
-    await message.answer(
-        "Адрес сохранён. При землетрясении я пришлю статус и карту.",
-        reply_markup=ReplyKeyboardRemove(),
-    )
+    address = await reverse(lat, lon)
+    storage.save_user(message.from_user.id, lat, lon, address)
+    await message.answer(f"Сохранено: {address}", reply_markup=ReplyKeyboardRemove())
 
 
 def map_link(lat, lon, quakes):
@@ -56,7 +50,7 @@ def map_link(lat, lon, quakes):
         "u": [round(lat, 5), round(lon, 5)],
         "q": [[q.magnitude, round(q.lat, 3), round(q.lon, 3), round(q.depth, 1)] for q in strongest],
         "n": len(quakes),
-        "m": quakes[-1].magnitude,
+        "m": max(q.magnitude for q in quakes),
         "drill": quakes[-1].drill,
         "p": [
             [round(p["lat"], 5), round(p["lon"], 5), p["name"], p["address"]]
@@ -67,25 +61,20 @@ def map_link(lat, lon, quakes):
     return f"{config.MAP_URL}#d={base64.urlsafe_b64encode(raw).decode()}"
 
 
-async def send_alert(bot, user_id, lat, lon, quakes):
+async def send_alert(bot, user_id, lat, lon, address, quakes):
     latest = quakes[-1]
     value = max(intensity(q, lat, lon) for q in quakes)
     icon, title = LEVELS[level(value)]
     points = nearest_points(lat, lon)
-    header = "🧪 УЧЕБНАЯ ТРЕВОГА" if latest.drill else "⚠️ ЗЕМЛЕТРЯСЕНИЕ"
-    if len(quakes) > 1:
-        header += f" · толчок №{len(quakes)}"
+    header = "🧪 УЧЕБНАЯ ТРЕВОГА" if latest.drill else f"⚠️ ЗЕМЛЕТРЯСЕНИЕ M{latest.magnitude}"
     lines = [
         header,
-        f"M{latest.magnitude}, {latest.place}",
         "",
-        f"Ваш адрес: {icon} {title}",
-        f"Расчётная интенсивность: {value} из 12",
+        f"📍 {address or f'{lat:.5f}, {lon:.5f}'}",
+        f"{icon} {title.capitalize()}, {value} из 12 баллов",
     ]
-    if len(quakes) > 1:
-        lines.append("Оценка по самому сильному из толчков серии.")
     if points:
-        lines += ["", "Ближайшие пункты сбора (по прямой):"]
+        lines += ["", "Пункты сбора:"]
         lines += [f"• {p['name']}, {p['address']} ({p['distance']:.1f} км)" for p in points]
     markup = None
     if config.MAP_URL:
@@ -95,28 +84,30 @@ async def send_alert(bot, user_id, lat, lon, quakes):
     await bot.send_message(user_id, "\n".join(lines), reply_markup=markup)
 
 
+def random_quake():
+    south, west, north, east = config.CITY_BOUNDS
+    return Quake(
+        round(random.uniform(5.0, 6.5), 1),
+        random.uniform(south, north),
+        random.uniform(west, east),
+        round(random.uniform(5, 20), 1),
+        "учебный",
+        drill=True,
+    )
+
+
 @dp.message(Command("test"), F.from_user.id.in_(config.ADMIN_IDS))
 async def drill(message: Message, command: CommandObject, bot: Bot):
     user = storage.get_user(message.from_user.id)
     if not user:
-        await message.answer("Сначала отправьте адрес.")
+        await message.answer("Сначала отправьте геолокацию.")
         return
-    try:
-        magnitudes = [float(a.replace(",", ".")) for a in (command.args or "6.5").split()]
-    except ValueError:
-        magnitudes = []
-    if not 1 <= len(magnitudes) <= 5 or not all(4 <= m <= 9 for m in magnitudes):
-        await message.answer("Пример: /test 6.5 или серия /test 6.0 5.2 6.8 (до 5 толчков, от 4 до 9)")
+    argument = (command.args or "1").strip()
+    if argument not in list("123456789"):
+        await message.answer("Пример: /test 3 (число эпицентров от 1 до 9)")
         return
-    series = []
-    for number, magnitude in enumerate(magnitudes):
-        if number:
-            await asyncio.sleep(3)
-        series.append(Quake(
-            magnitude, 43.08 + 0.03 * number, 76.95 + 0.06 * number, 15,
-            "учебный сценарий южнее Алматы", drill=True,
-        ))
-        await send_alert(bot, message.from_user.id, user[0], user[1], series)
+    quakes = [random_quake() for _ in range(int(argument))]
+    await send_alert(bot, message.from_user.id, *user, quakes)
 
 
 @dp.message(F.location)
@@ -125,16 +116,8 @@ async def got_location(message: Message):
 
 
 @dp.message(F.text & ~F.text.startswith("/"))
-async def got_address(message: Message):
-    try:
-        coords = await geocode(message.text)
-    except httpx.HTTPError:
-        await message.answer("Поиск адреса сейчас недоступен. Отправьте геолокацию.")
-        return
-    if not coords:
-        await message.answer("Не нашёл такой адрес. Напишите иначе или отправьте геолокацию.")
-        return
-    await remember(message, *coords)
+async def got_text(message: Message):
+    await message.answer("Отправьте геолокацию кнопкой ниже.", reply_markup=location_keyboard)
 
 
 async def watch(bot):
@@ -145,9 +128,9 @@ async def watch(bot):
                     continue
                 storage.save_shock(quake_id, quake)
                 series = storage.recent_shocks()
-                for user_id, lat, lon in storage.all_users():
+                for user_id, lat, lon, address in storage.all_users():
                     try:
-                        await send_alert(bot, user_id, lat, lon, series)
+                        await send_alert(bot, user_id, lat, lon, address, series)
                     except Exception:
                         logging.exception("Alert failed")
         except Exception:

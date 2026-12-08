@@ -14,21 +14,23 @@ def _run(query, params=()):
 
 
 def init():
-    _run("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, lat REAL, lon REAL)")
+    _run("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, lat REAL, lon REAL, address TEXT)")
+    if "address" not in [column[1] for column in _run("PRAGMA table_info(users)")]:
+        _run("ALTER TABLE users ADD COLUMN address TEXT")
     _run("CREATE TABLE IF NOT EXISTS shocks (id TEXT PRIMARY KEY, time REAL, data TEXT)")
 
 
-def save_user(user_id, lat, lon):
-    _run("INSERT OR REPLACE INTO users (id, lat, lon) VALUES (?, ?, ?)", (user_id, lat, lon))
+def save_user(user_id, lat, lon, address):
+    _run("INSERT OR REPLACE INTO users (id, lat, lon, address) VALUES (?, ?, ?, ?)", (user_id, lat, lon, address))
 
 
 def get_user(user_id):
-    rows = _run("SELECT lat, lon FROM users WHERE id = ?", (user_id,))
+    rows = _run("SELECT lat, lon, address FROM users WHERE id = ?", (user_id,))
     return rows[0] if rows else None
 
 
 def all_users():
-    return _run("SELECT id, lat, lon FROM users")
+    return _run("SELECT id, lat, lon, address FROM users")
 
 
 def is_seen(quake_id):
