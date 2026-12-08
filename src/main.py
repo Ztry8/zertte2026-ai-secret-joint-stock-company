@@ -18,6 +18,8 @@ from aiogram.types import (
 
 import config
 import storage
+import zones
+from ai import assess
 from geo import build_points, in_city, nearest_points, reverse
 from quakes import fetch_recent
 from risk import LEVELS, Quake, intensity, level
@@ -44,7 +46,7 @@ async def remember(message, lat, lon):
     await message.answer(f"Сохранено: {address}", reply_markup=ReplyKeyboardRemove())
 
 
-def map_link(lat, lon, quakes):
+def map_link(lat, lon, quakes, grid, by_ai):
     strongest = sorted(quakes, key=lambda q: intensity(q, lat, lon), reverse=True)[:10]
     data = {
         "u": [round(lat, 5), round(lon, 5)],
@@ -52,6 +54,8 @@ def map_link(lat, lon, quakes):
         "n": len(quakes),
         "m": max(q.magnitude for q in quakes),
         "drill": quakes[-1].drill,
+        "z": grid,
+        "ai": by_ai,
         "p": [
             [round(p["lat"], 5), round(p["lon"], 5), p["name"], p["address"]]
             for p in nearest_points(lat, lon, 10)
@@ -61,9 +65,10 @@ def map_link(lat, lon, quakes):
     return f"{config.MAP_URL}#d={base64.urlsafe_b64encode(raw).decode()}"
 
 
-async def send_alert(bot, user_id, lat, lon, address, quakes):
+async def send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai):
     latest = quakes[-1]
-    value = max(intensity(q, lat, lon) for q in quakes)
+    row, column = zones.locate(lat, lon)
+    value = grid[row][column]
     icon, title = LEVELS[level(value)]
     points = nearest_points(lat, lon)
     header = "🧪 УЧЕБНАЯ ТРЕВОГА" if latest.drill else f"⚠️ ЗЕМЛЕТРЯСЕНИЕ M{latest.magnitude}"
@@ -72,13 +77,14 @@ async def send_alert(bot, user_id, lat, lon, address, quakes):
         "",
         f"📍 {address or f'{lat:.5f}, {lon:.5f}'}",
         f"{icon} {title.capitalize()}, {value} из 12 баллов",
+        "🤖 Оценка ИИ" if by_ai else "ИИ недоступен, расчёт по формуле",
     ]
     if points:
         lines += ["", "Пункты сбора:"]
         lines += [f"• {p['name']}, {p['address']} ({p['distance']:.1f} км)" for p in points]
     markup = None
     if config.MAP_URL:
-        web_app = WebAppInfo(url=map_link(lat, lon, quakes))
+        web_app = WebAppInfo(url=map_link(lat, lon, quakes, grid, by_ai))
         button = InlineKeyboardButton(text="🗺 Карта города", web_app=web_app)
         markup = InlineKeyboardMarkup(inline_keyboard=[[button]])
     await bot.send_message(user_id, "\n".join(lines), reply_markup=markup)
@@ -107,7 +113,8 @@ async def drill(message: Message, command: CommandObject, bot: Bot):
         await message.answer("Пример: /test 3 (число эпицентров от 1 до 9)")
         return
     quakes = [random_quake() for _ in range(int(argument))]
-    await send_alert(bot, message.from_user.id, *user, quakes)
+    grid, by_ai = await assess(quakes)
+    await send_alert(bot, message.from_user.id, *user, quakes, grid, by_ai)
 
 
 @dp.message(F.location)
@@ -128,9 +135,10 @@ async def watch(bot):
                     continue
                 storage.save_shock(quake_id, quake)
                 series = storage.recent_shocks()
+                grid, by_ai = await assess(series)
                 for user_id, lat, lon, address in storage.all_users():
                     try:
-                        await send_alert(bot, user_id, lat, lon, address, series)
+                        await send_alert(bot, user_id, lat, lon, address, series, grid, by_ai)
                     except Exception:
                         logging.exception("Alert failed")
         except Exception:
