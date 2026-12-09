@@ -16,8 +16,44 @@ def in_city(lat, lon):
     return south <= lat <= north and west <= lon <= east
 
 
-async def geocode(address):
-    query = re.sub(r"\b(ул|пр)\.\s*", "", address).strip()
+DISTRICTS = (
+    (51, ("алатау",)),
+    (122, ("алмалин", "алмалы")),
+    (184, ("ауэзов", "әуезов")),
+    (252, ("бостандык", "бостандық")),
+    (283, ("жетысу", "жетісу")),
+    (328, ("медеу",)),
+    (346, ("наурызбай",)),
+    (384, ("турксиб", "түрксіб")),
+)
+
+
+def district_of(number):
+    return next((names for last, names in DISTRICTS if number <= last), ())
+
+
+def normalize(house):
+    return house.lower().replace(" ", "").replace("a", "а")
+
+
+def house_of(address):
+    found = re.findall(r"\d+\s?[а-яa-z]?(?:/\d+)?(?![\w-])", address.lower())
+    return normalize(found[-1]) if found else None
+
+
+def matches(result, districts, house=None, number=None):
+    details = result.get("address", {})
+    area = " ".join(str(value) for key, value in details.items() if key != "road").lower()
+    area = area.replace("наурызбай батыра", "")
+    if "алматинская область" in area or not any(name in area for name in districts):
+        return False
+    if number:
+        return bool(re.search(rf"№\s*{number}(?!\d)", result.get("name", "")))
+    found = normalize(details.get("house_number", ""))
+    return bool(house and found) and (found == house or found == house.split("/")[0])
+
+
+async def search(query):
     if "алмат" not in query.lower():
         query += ", Алматы"
     async with _lock:
@@ -25,15 +61,31 @@ async def geocode(address):
             async with httpx.AsyncClient(timeout=15, headers={"User-Agent": config.USER_AGENT}) as client:
                 response = await client.get(
                     "https://nominatim.openstreetmap.org/search",
-                    params={"q": query, "format": "json", "limit": 1, "countrycodes": "kz"},
+                    params={
+                        "q": query,
+                        "format": "jsonv2",
+                        "addressdetails": 1,
+                        "limit": 10,
+                        "countrycodes": "kz",
+                        "accept-language": "ru",
+                    },
                 )
                 response.raise_for_status()
-                found = response.json()
+                return response.json()
         finally:
             await asyncio.sleep(1.1)
-    if not found:
-        return None
-    return float(found[0]["lat"]), float(found[0]["lon"])
+
+
+async def locate_point(number, name, address):
+    districts = district_of(number)
+    house = house_of(address)
+    for query, school in variants(name, address):
+        for result in await search(query):
+            if matches(result, districts, house, school):
+                coords = float(result["lat"]), float(result["lon"])
+                if in_city(*coords):
+                    return coords
+    return None
 
 
 async def reverse(lat, lon):
@@ -58,14 +110,15 @@ async def reverse(lat, lon):
 
 
 def variants(name, address):
-    result = [address]
-    short = re.sub(r"(?i)\bмкр\.?\s*[^,]*,\s*(?=ул|пр)", "", address)
-    if short != address:
-        result.append(short)
+    clean = re.sub(r"\b(ул|пр)\.\s*", "", address).strip(" ,")
+    result = [(clean, None)]
+    short = re.sub(r"(?i)\bмкр\.?\s*[^,]*,\s*", "", clean)
+    if short != clean and re.search(r"[а-яА-Я]{3}", short):
+        result.append((short, None))
     number = re.search(r"№\s*(\d+)", name)
     kind = re.search(r"(?i)школа|гимназия|лицей", name)
     if number and kind:
-        result.append(f"{kind.group().lower()} №{number.group(1)}")
+        result.append((f"{kind.group().lower()} №{number.group(1)}", number.group(1)))
     return result
 
 
@@ -85,14 +138,9 @@ async def build_points():
     for row in rows:
         if row["number"] in cache:
             continue
-        coords = None
         try:
-            for query in variants(row["name"], row["address"]):
-                found = await geocode(query)
-                if found and in_city(*found):
-                    coords = found
-                    break
-        except httpx.HTTPError:
+            coords = await locate_point(int(row["number"]), row["name"], row["address"])
+        except (httpx.HTTPError, ValueError):
             continue
         point = None
         if coords:
