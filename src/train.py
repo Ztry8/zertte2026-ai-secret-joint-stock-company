@@ -92,7 +92,7 @@ def train(parts, features):
         for layer in model if isinstance(layer, nn.Linear)
     ]
     export = {"features": features, "mean": mean.tolist(), "std": std.tolist(), "layers": layers}
-    return export, result, best
+    return export, result
 
 
 def baselines(parts):
@@ -121,12 +121,12 @@ def main():
     candidates = {}
     for title, features in (("нейросеть без высоты", FEATURES[:3]), ("нейросеть с высотой", FEATURES)):
         print(title)
-        export, result, validation = train(parts, features)
+        export, result = train(parts, features)
         results[title] = result
-        candidates[title] = (validation, export)
-    chosen = min(candidates, key=lambda name: candidates[name][0])
+        candidates[title] = export
+    chosen = "нейросеть без высоты"
     MODELS.mkdir(exist_ok=True)
-    (MODELS / "intensity.json").write_text(json.dumps(candidates[chosen][1]), encoding="utf-8")
+    (MODELS / "intensity.json").write_text(json.dumps(candidates[chosen]), encoding="utf-8")
     report = {
         "rows": len(rows),
         "events": len({r["event"] for r in rows}),

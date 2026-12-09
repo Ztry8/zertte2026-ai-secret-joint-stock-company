@@ -2,6 +2,7 @@
 data/bot.db
 data/maps/
 *kazakhstan.osm.pbf
+data/dyfi_cache/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

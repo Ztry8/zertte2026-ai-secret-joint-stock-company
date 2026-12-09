@@ -41,7 +41,41 @@ function read() {
   }
 }
 
-const color = value => value >= 8 ? "#d7191c" : value >= 7 ? "#fd8d3c" : "#ffd92f";
+function distance(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * r / 2) ** 2 +
+    Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(a));
+}
+
+function predict(model, [magnitude, qlat, qlon, depth], lat, lon) {
+  const inputs = {
+    magnitude,
+    depth,
+    log_distance: Math.log10(Math.max(Math.hypot(distance(qlat, qlon, lat, lon), depth), 5))
+  };
+  let values = model.features.map((name, i) => (inputs[name] - model.mean[i]) / model.std[i]);
+  model.layers.forEach((layer, number) => {
+    values = layer.w.map((row, i) => row.reduce((sum, w, j) => sum + w * values[j], layer.b[i]));
+    if (number < model.layers.length - 1) values = values.map(Math.tanh);
+  });
+  return Math.min(Math.max(values[0], 1), 12);
+}
+
+function grid(model) {
+  const [red, orange] = data.t;
+  for (let row = 0; row < 50; row++) {
+    for (let column = 0; column < 54; column++) {
+      const bottom = 43.05 + row * 0.01;
+      const left = 76.55 + column * 0.014;
+      const value = Math.max(...data.q.map(q => predict(model, q, bottom + 0.005, left + 0.007)));
+      const fillColor = value >= red ? "#d7191c" : value >= orange ? "#fd8d3c" : "#ffd92f";
+      L.rectangle([[bottom, left], [bottom + 0.01, left + 0.014]], {
+        stroke: false, fillColor, fillOpacity: 0.35, interactive: false
+      }).addTo(map);
+    }
+  }
+}
 
 const data = read();
 const map = L.map("map", { preferCanvas: true }).setView(data ? data.u : [43.25, 76.92], 12);
@@ -59,13 +93,10 @@ function dot(position, fill, radius, text) {
 }
 
 if (data) {
-  data.z.forEach((values, row) => values.forEach((value, column) => {
-    const bottom = 43.05 + row * 0.05;
-    const left = 76.55 + column * 0.075;
-    L.rectangle([[bottom, left], [bottom + 0.05, left + 0.075]], {
-      stroke: false, fillColor: color(value), fillOpacity: 0.35, interactive: false
-    }).addTo(map);
-  }));
+  fetch("model.json", { cache: "no-cache" })
+    .then(response => response.ok ? response.json() : Promise.reject())
+    .then(grid)
+    .catch(() => { document.getElementById("title").textContent = "Не удалось загрузить модель"; });
   data.q.forEach(([magnitude, lat, lon]) => dot([lat, lon], "#111", 7, "Эпицентр M" + magnitude));
   fetch("points.json", { cache: "no-cache" })
     .then(response => response.ok ? response.json() : Promise.reject())
@@ -75,7 +106,7 @@ if (data) {
       dot(data.u, "#2b6cb0", 10, "Ваш адрес");
     });
   document.getElementById("title").textContent =
-    (data.drill ? "УЧЕБНАЯ ТРЕВОГА · " : "") + "M" + data.m + (data.n > 1 ? " · толчков: " + data.n : "") + (data.ai ? " · оценка ИИ" : " · расчёт по формуле");
+    (data.drill ? "УЧЕБНАЯ ТРЕВОГА · " : "") + "M" + data.m + (data.n > 1 ? " · толчков: " + data.n : "") + " · оценка нейросети";
 } else {
   document.getElementById("title").textContent = "Откройте карту через кнопку в боте";
 }

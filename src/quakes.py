@@ -3,7 +3,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 import config
-from risk import Quake, intensity
+from model import intensity
+from risk import Quake
 
 
 async def fetch_recent():

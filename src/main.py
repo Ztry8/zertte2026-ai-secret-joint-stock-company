@@ -18,11 +18,10 @@ from aiogram.types import (
 
 import config
 import storage
-import zones
-from ai import assess
 from geo import build_points, in_city, nearest_points, reverse
+from model import intensity, load as load_model
 from quakes import fetch_recent
-from risk import LEVELS, Quake, distance_km, intensity, level
+from risk import LEVELS, ORANGE_FROM, RED_FROM, Quake, distance_km, level
 
 dp = Dispatcher()
 
@@ -71,7 +70,7 @@ async def remember(message, lat, lon, live):
     )
 
 
-def map_link(lat, lon, quakes, grid, by_ai):
+def map_link(lat, lon, quakes):
     strongest = sorted(quakes, key=lambda q: intensity(q, lat, lon), reverse=True)[:10]
     data = {
         "u": [round(lat, 5), round(lon, 5)],
@@ -79,8 +78,7 @@ def map_link(lat, lon, quakes, grid, by_ai):
         "n": len(quakes),
         "m": max(q.magnitude for q in quakes),
         "drill": quakes[-1].drill,
-        "z": grid,
-        "ai": by_ai,
+        "t": [RED_FROM, ORANGE_FROM],
         "p": [
             [round(p["lat"], 5), round(p["lon"], 5), p["name"], p["address"]]
             for p in nearest_points(lat, lon, 10)
@@ -90,10 +88,9 @@ def map_link(lat, lon, quakes, grid, by_ai):
     return f"{config.MAP_URL}#d={base64.urlsafe_b64encode(raw).decode()}"
 
 
-async def send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai):
+async def send_alert(bot, user_id, lat, lon, address, quakes):
     latest = quakes[-1]
-    row, column = zones.locate(lat, lon)
-    value = grid[row][column]
+    value = max(intensity(q, lat, lon) for q in quakes)
     icon, title = LEVELS[level(value)]
     points = nearest_points(lat, lon)
     header = "🧪 УЧЕБНАЯ ТРЕВОГА" if latest.drill else f"⚠️ ЗЕМЛЕТРЯСЕНИЕ M{latest.magnitude}"
@@ -102,14 +99,14 @@ async def send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai):
         "",
         f"📍 {address or f'{lat:.5f}, {lon:.5f}'}",
         f"{icon} {title.capitalize()}, {value} из 12 баллов",
-        "🤖 Оценка ИИ" if by_ai else "ИИ недоступен, расчёт по формуле",
+        "🤖 Оценка нашей нейросети",
     ]
     if points:
         lines += ["", "Пункты сбора:"]
         lines += [f"• {p['name']}, {p['address']} ({p['distance']:.1f} км)" for p in points]
     markup = None
     if config.MAP_URL:
-        web_app = WebAppInfo(url=map_link(lat, lon, quakes, grid, by_ai))
+        web_app = WebAppInfo(url=map_link(lat, lon, quakes))
         button = InlineKeyboardButton(text="🗺 Карта города", web_app=web_app)
         markup = InlineKeyboardMarkup(inline_keyboard=[[button]])
     await bot.send_message(user_id, "\n".join(lines), reply_markup=markup)
@@ -118,7 +115,7 @@ async def send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai):
 def random_quake():
     south, west, north, east = config.CITY_BOUNDS
     return Quake(
-        round(random.uniform(5.0, 6.5), 1),
+        round(random.uniform(5.5, 7.0), 1),
         random.uniform(south, north),
         random.uniform(west, east),
         round(random.uniform(5, 20), 1),
@@ -131,11 +128,10 @@ async def broadcast(bot, quakes):
     users = storage.all_users()
     if not users:
         return 0, 0
-    grid, by_ai = await assess(quakes)
     sent = 0
     for user_id, lat, lon, address in users:
         try:
-            await send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai)
+            await send_alert(bot, user_id, lat, lon, address, quakes)
             sent += 1
         except Exception:
             logging.exception("Alert failed")
@@ -204,6 +200,8 @@ async def main():
     if not config.BOT_TOKEN:
         raise SystemExit("BOT_TOKEN is missing in .env")
     storage.init()
+    load_model()
+    config.PUBLIC_MODEL.write_text(config.MODEL_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     bot = Bot(config.BOT_TOKEN)
     tasks = [asyncio.create_task(build_points()), asyncio.create_task(watch(bot))]
     try:
