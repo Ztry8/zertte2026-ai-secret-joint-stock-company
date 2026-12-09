@@ -26,8 +26,13 @@ from risk import LEVELS, Quake, distance_km, intensity, level
 
 dp = Dispatcher()
 
+LIVE_BUTTON = "📡 Транслировать геопозицию"
+
 location_keyboard = ReplyKeyboardMarkup(
-    keyboard=[[KeyboardButton(text="📍 Отправить мой адрес", request_location=True)]],
+    keyboard=[
+        [KeyboardButton(text="📍 Отправить текущую геопозицию", request_location=True)],
+        [KeyboardButton(text=LIVE_BUTTON)],
+    ],
     resize_keyboard=True,
 )
 
@@ -39,9 +44,8 @@ async def start(message: Message):
         "Если произойдёт землетрясение, я пришлю оценку риска по вашему адресу, "
         "карту города и ближайшие пункты сбора.\n\n"
         "Нас создала команда «Тайное акционерное общество» для Zertte 2026.\n\n"
-        "📍 Чтобы я знал, где вы сейчас, включите трансляцию геопозиции:\n"
-        "скрепка 📎 → Геопозиция → Транслировать мою геопозицию → Пока не отключу.\n\n"
-        "Или отправьте один адрес кнопкой ниже.",
+        "Выберите ниже: отправить текущую геопозицию один раз "
+        "или транслировать её, чтобы я знал, где вы сейчас.",
         reply_markup=location_keyboard,
     )
 
@@ -164,6 +168,17 @@ async def moved(message: Message):
     if user and distance_km(user[0], user[1], lat, lon) < 0.1:
         return
     storage.save_user(message.from_user.id, lat, lon, await reverse(lat, lon))
+
+
+@dp.message(F.text == LIVE_BUTTON)
+async def how_to_share(message: Message):
+    await message.answer(
+        "Трансляция включается в самом Telegram:\n\n"
+        "1. Нажмите скрепку 📎\n"
+        "2. Выберите «Геопозиция»\n"
+        "3. Нажмите «Транслировать мою геопозицию»\n"
+        "4. Выберите «Пока не отключу»"
+    )
 
 
 @dp.message(F.text & ~F.text.startswith("/"))
