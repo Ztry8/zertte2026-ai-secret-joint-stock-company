@@ -115,19 +115,30 @@ def random_quake():
     )
 
 
+async def broadcast(bot, quakes):
+    users = storage.all_users()
+    if not users:
+        return 0, 0
+    grid, by_ai = await assess(quakes)
+    sent = 0
+    for user_id, lat, lon, address in users:
+        try:
+            await send_alert(bot, user_id, lat, lon, address, quakes, grid, by_ai)
+            sent += 1
+        except Exception:
+            logging.exception("Alert failed")
+        await asyncio.sleep(0.05)
+    return sent, len(users)
+
+
 @dp.message(Command("test"), F.from_user.id.in_(config.ADMIN_IDS))
 async def drill(message: Message, command: CommandObject, bot: Bot):
-    user = storage.get_user(message.from_user.id)
-    if not user:
-        await message.answer("Сначала отправьте геолокацию.")
-        return
     argument = (command.args or "1").strip()
     if argument not in list("123456789"):
         await message.answer("Пример: /test 3 (число эпицентров от 1 до 9)")
         return
-    quakes = [random_quake() for _ in range(int(argument))]
-    grid, by_ai = await assess(quakes)
-    await send_alert(bot, message.from_user.id, *user, quakes, grid, by_ai)
+    sent, total = await broadcast(bot, [random_quake() for _ in range(int(argument))])
+    await message.answer(f"Учебная тревога отправлена: {sent} из {total}")
 
 
 @dp.message(F.location)
@@ -147,13 +158,7 @@ async def watch(bot):
                 if storage.is_seen(quake_id):
                     continue
                 storage.save_shock(quake_id, quake)
-                series = storage.recent_shocks()
-                grid, by_ai = await assess(series)
-                for user_id, lat, lon, address in storage.all_users():
-                    try:
-                        await send_alert(bot, user_id, lat, lon, address, series, grid, by_ai)
-                    except Exception:
-                        logging.exception("Alert failed")
+                await broadcast(bot, storage.recent_shocks())
         except Exception:
             logging.exception("Quake check failed")
         await asyncio.sleep(config.POLL_SECONDS)
