@@ -22,7 +22,7 @@ import zones
 from ai import assess
 from geo import build_points, in_city, nearest_points, reverse
 from quakes import fetch_recent
-from risk import LEVELS, Quake, intensity, level
+from risk import LEVELS, Quake, distance_km, intensity, level
 
 dp = Dispatcher()
 
@@ -39,22 +39,30 @@ async def start(message: Message):
         "Если произойдёт землетрясение, я пришлю оценку риска по вашему адресу, "
         "карту города и ближайшие пункты сбора.\n\n"
         "Нас создала команда «Тайное акционерное общество» для Zertte 2026.\n\n"
-        "📍 Отправьте, пожалуйста, ваш адрес кнопкой ниже. Лучше сделать это, находясь дома.",
+        "📍 Чтобы я знал, где вы сейчас, включите трансляцию геопозиции:\n"
+        "скрепка 📎 → Геопозиция → Транслировать мою геопозицию → Пока не отключу.\n\n"
+        "Или отправьте один адрес кнопкой ниже.",
         reply_markup=location_keyboard,
     )
 
 
-async def remember(message, lat, lon):
+async def remember(message, lat, lon, live):
     if not in_city(lat, lon):
         await message.answer("Эта точка за пределами карты Алматы. Отправьте адрес в городе или пригороде.")
         return
     address = await reverse(lat, lon)
     storage.save_user(message.from_user.id, lat, lon, address)
+    if live:
+        status = f"✅ Трансляция включена, вы сейчас здесь: {address}"
+        hint = "Я буду учитывать ваше местоположение, пока идёт трансляция."
+    else:
+        status = f"✅ Адрес сохранён: {address}"
+        hint = "Чтобы я учитывал, где вы находитесь, включите трансляцию геопозиции через скрепку 📎."
     await message.answer(
-        f"✅ Адрес сохранён: {address}\n\n"
+        f"{status}\n\n"
         "В случае землетрясения вы получите сообщение о ситуации в городе: "
-        "уровень опасности по вашему адресу и интерактивную карту.\n\n"
-        "Чтобы изменить адрес, нажмите /start.",
+        "уровень опасности там, где вы находитесь, и интерактивную карту.\n\n"
+        f"{hint}",
         reply_markup=ReplyKeyboardRemove(),
     )
 
@@ -143,7 +151,19 @@ async def drill(message: Message, command: CommandObject, bot: Bot):
 
 @dp.message(F.location)
 async def got_location(message: Message):
-    await remember(message, message.location.latitude, message.location.longitude)
+    location = message.location
+    await remember(message, location.latitude, location.longitude, bool(location.live_period))
+
+
+@dp.edited_message(F.location)
+async def moved(message: Message):
+    lat, lon = message.location.latitude, message.location.longitude
+    if not in_city(lat, lon):
+        return
+    user = storage.get_user(message.from_user.id)
+    if user and distance_km(user[0], user[1], lat, lon) < 0.1:
+        return
+    storage.save_user(message.from_user.id, lat, lon, await reverse(lat, lon))
 
 
 @dp.message(F.text & ~F.text.startswith("/"))
